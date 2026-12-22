@@ -99,6 +99,19 @@ The USB library in the resulting SBOM (shortened):
 CycloneDX requires a confidence number. The values 1, 0.8 and 0.5 only rank the three methods; they
 are not measured probabilities.
 
+### Scanning the SBOM
+
+[Grype](https://github.com/anchore/grype) reads the file directly:
+
+```
+grype sbom:sbom.json
+```
+
+Tested with Grype 0.124.0 and its database of 2026-12-22. For the SBOM of the STM32CubeF3 v1.11.6
+package it reports six CVEs in FreeRTOS 10.0.1, the same six that the NVD lists for that version.
+For the example project above it reports none; see the note on CPE names under
+[Limitations](#limitations).
+
 ## What is covered
 
 | Component | Read from file | Confirmed by hash | Derived from package |
