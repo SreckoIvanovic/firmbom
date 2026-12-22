@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "firmbom"
+description = "CycloneDX SBOM generator for STM32CubeMX projects that shows where every version comes from"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Srecko Ivanovic" }]
+keywords = ["sbom", "cyclonedx", "stm32", "stm32cubemx", "firmware", "cyber-resilience-act"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: Software Development :: Embedded Systems",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "cyclonedx-python-lib[json-validation]>=8", "ruff>=0.8"]
+
+[project.scripts]
+firmbom = "firmbom.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "firmbom.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+firmbom = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
