@@ -21,6 +21,10 @@ classifiers = [
 ]
 dynamic = ["version"]
 
+[project.urls]
+Repository = "https://github.com/SreckoIvanovic/firmbom"
+Issues = "https://github.com/SreckoIvanovic/firmbom/issues"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "cyclonedx-python-lib[json-validation]>=8", "ruff>=0.8"]
 

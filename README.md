@@ -1,5 +1,7 @@
 # FirmBOM
 
+[![CI](https://github.com/SreckoIvanovic/firmbom/actions/workflows/ci.yml/badge.svg)](https://github.com/SreckoIvanovic/firmbom/actions/workflows/ci.yml)
+
 FirmBOM reads an STM32CubeMX project and writes a [CycloneDX](https://cyclonedx.org/) 1.6 SBOM of
 the third-party components in it. For every version it says **where that version comes from**, and
 it reports ST files that differ from the published release.
@@ -35,8 +37,7 @@ file found so far.
 ## Usage
 
 ```
-git clone <this repository>
-pip install ./firmbom
+pip install git+https://github.com/SreckoIvanovic/firmbom
 firmbom path/to/project -o sbom.json
 ```
 
@@ -289,6 +290,8 @@ above.
 ## Development
 
 ```
+git clone https://github.com/SreckoIvanovic/firmbom
+cd firmbom
 pip install -e ".[dev]"
 pytest
 ruff check .
