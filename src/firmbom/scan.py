@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
 from firmbom import versions
 from firmbom.ioc import Ioc, read_ioc
-from firmbom.reference import Comparison, Reference, ReferenceTable
+from firmbom.locate import DEVICE_FOLDER, HAL_FOLDER, Copy, find_copies, subfolder
+from firmbom.reference import Comparison, Reference, ReferenceTable, SourceFolder
 
 UPSTREAM_FREERTOS = "FreeRTOS/FreeRTOS-Kernel"
 
@@ -40,7 +40,8 @@ class Component:
     name: str
     table_key: str
     repo: str | None
-    folders: list[Path]
+    folders: list[SourceFolder]
+    extra: bool = False  # a copy besides the one that CubeMX manages
     version: str | None = None
     status: Status = Status.UNKNOWN
     reference: Reference | None = None  # exact published state, if established
@@ -51,6 +52,11 @@ class Component:
     evidence: list[Evidence] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     locations: list[str] = field(default_factory=list)  # folders, relative to the project
+
+    @property
+    def ref(self) -> str:
+        """Identifier that is unique within the project."""
+        return f"{self.table_key}@{self.locations[0]}" if self.extra else self.table_key
 
 
 @dataclass
@@ -76,8 +82,10 @@ def scan(path: Path, table: ReferenceTable | None = None) -> Project:
 
     packaged = _packaged_components(ioc, table, warnings)
     for component in components:
-        component.locations = [f.relative_to(root).as_posix() for f in component.folders]
-        _establish_version(component, root, ioc, packaged.get(component.table_key), table)
+        component.locations = [f.path.relative_to(root).as_posix() for f in component.folders]
+        # The package says nothing about copies that CubeMX did not put there.
+        shipped = None if component.extra else packaged.get(component.table_key)
+        _establish_version(component, root, ioc, shipped, table)
     return Project(root, ioc.project_name if ioc else root.name, ioc, components, warnings)
 
 
@@ -99,65 +107,123 @@ def _locate(path: Path) -> tuple[Path, Path | None]:
 # --- detection --------------------------------------------------------------
 
 
-def _find_components(root: Path, ioc: Ioc | None, table: ReferenceTable) -> list[Component]:
-    """Components present in the project tree, plus those the .ioc file requires."""
-    found: list[Component] = []
-    drivers, middlewares = root / "Drivers", root / "Middlewares"
+_KINDS = ("hal", "cmsis-device", "cmsis-core", "usb-device", "freertos")
+_SHARED = {
+    "cmsis-core": ("CMSIS-Core", "ARM-software/CMSIS_5"),
+    "usb-device": ("STM32_USB_Device_Library", "STMicroelectronics/stm32-mw-usb-device"),
+    "freertos": ("FreeRTOS-Kernel", UPSTREAM_FREERTOS),
+}
 
-    for kind, parent, pattern in (
-        ("hal", drivers, r"STM32(\w+?)x{1,2}_HAL_Driver"),
-        ("cmsis-device", drivers / "CMSIS/Device/ST", r"STM32(\w+?)x{1,2}"),
+
+def _find_components(root: Path, ioc: Ioc | None, table: ReferenceTable) -> list[Component]:
+    """Components in the project tree, plus those the .ioc file requires."""
+    found = _standard_components(root, table)
+    copies = find_copies(root, [(c.kind, f.path) for c in found for f in c.folders])
+
+    if ioc is None:
+        # Nothing says what the project needs, so a library that exists once is simply used.
+        keys = [c.table_key for c in found]
+        keys += [_component(c.kind, c.family, (), table).table_key for c in copies]
+        for copy in list(copies):
+            component = _component(copy.kind, copy.family, copy.folders, table)
+            if keys.count(component.table_key) == 1:
+                copies.remove(copy)
+                found.append(component)
+
+    for kind, family in _required(ioc):
+        if any(c.kind == kind for c in found):
+            continue
+        moved = [
+            c
+            for c in copies
+            if c.kind == kind
+            and c.family in (None, (family or "").lower())
+            and not c.subproject
+            and not ioc.references_package
+        ]
+        if len(moved) == 1:  # the libraries were moved out of the usual folders
+            copies.remove(moved[0])
+            found.append(_component(kind, family, moved[0].folders, table))
+        elif not moved:
+            found.append(_component(kind, family, (), table))
+        # With several candidates, none can be said to be the one in use.
+
+    found.sort(key=lambda c: _KINDS.index(c.kind))
+    return found + [_extra_component(copy, table) for copy in copies]
+
+
+def _standard_components(root: Path, table: ReferenceTable) -> list[Component]:
+    """Components in the folders where CubeMX puts them."""
+    found: list[Component] = []
+
+    for kind, place, pattern in (
+        ("hal", "Drivers", HAL_FOLDER),
+        ("cmsis-device", "Drivers/CMSIS/Device/ST", DEVICE_FOLDER),
     ):
-        for folder in sorted(parent.iterdir()) if parent.is_dir() else ():
-            # ST writes STM32F3xx, but STM32WB0X and STM32WL3X.
-            match = re.fullmatch(pattern, folder.name, re.IGNORECASE)
+        parent = subfolder(root, place)
+        for folder in sorted(parent.iterdir()) if parent else ():
+            match = pattern.fullmatch(folder.name)
             if match and folder.is_dir():
-                found.append(_family_component(kind, match.group(1), [folder], table))
-        if ioc and ioc.family and not any(c.kind == kind for c in found):
-            found.append(_family_component(kind, ioc.family, [], table))
+                component = _component(kind, match.group(1), (SourceFolder(folder),), table)
+                if kind == "hal":
+                    component.name = folder.name
+                found.append(component)
 
     # ST packages carry the CMSIS-Core headers twice; either copy may be compiled.
-    core = [
-        folder
-        for folder in (drivers / "CMSIS/Core/Include", drivers / "CMSIS/Include")
-        if any(folder.glob("core_c*.h"))
-    ]
-    if core or ioc:
-        found.append(
-            Component("cmsis-core", "CMSIS-Core", "cmsis-core", "ARM-software/CMSIS_5", core)
-        )
+    places = ("Drivers/CMSIS/Core/Include", "Drivers/CMSIS/Include")
+    core = tuple(
+        SourceFolder(folder)
+        for place in places
+        if (folder := subfolder(root, place)) and any(folder.glob("core_c*.h"))
+    )
+    if core:
+        found.append(_component("cmsis-core", None, core, table))
 
-    for kind, name, repo, folder, ip in (
-        (
-            "usb-device",
-            "STM32_USB_Device_Library",
-            "STMicroelectronics/stm32-mw-usb-device",
-            middlewares / "ST/STM32_USB_Device_Library",
-            "USB_DEVICE",
-        ),
-        (
-            "freertos",
-            "FreeRTOS-Kernel",
-            UPSTREAM_FREERTOS,
-            middlewares / "Third_Party/FreeRTOS",
-            "FREERTOS",
-        ),
+    for kind, place in (
+        ("usb-device", "Middlewares/ST/STM32_USB_Device_Library"),
+        ("freertos", "Middlewares/Third_Party/FreeRTOS"),
     ):
-        if folder.is_dir() or (ioc and ioc.uses(ip)):
-            folders = [folder] if folder.is_dir() else []
-            found.append(Component(kind, name, kind, repo, folders))
+        if folder := subfolder(root, place):
+            found.append(_component(kind, None, (SourceFolder(folder),), table))
     return found
 
 
-def _family_component(
-    kind: str, family: str, folders: list[Path], table: ReferenceTable
+def _required(ioc: Ioc | None) -> list[tuple[str, str | None]]:
+    """Kind and family of the components that a project with this .ioc file needs."""
+    if ioc is None:
+        return []
+    required = [("hal", ioc.family), ("cmsis-device", ioc.family)] if ioc.family else []
+    required.append(("cmsis-core", None))
+    required += [
+        (kind, None)
+        for kind, ip in (("usb-device", "USB_DEVICE"), ("freertos", "FREERTOS"))
+        if ioc.uses(ip)
+    ]
+    return required
+
+
+def _component(
+    kind: str, family: str | None, folders: tuple[SourceFolder, ...], table: ReferenceTable
 ) -> Component:
+    if kind in _SHARED:
+        name, repo = _SHARED[kind]
+        return Component(kind, name, kind, repo, list(folders))
     if kind == "hal":
-        name = folders[0].name if folders else f"STM32{family}xx_HAL_Driver"
+        suffix = "x" if family.upper() in ("WB0", "WL3") else "xx"
+        name = f"STM32{family.upper()}{suffix}_HAL_Driver"
     else:
         name = f"cmsis-device-{family.lower()}"
     repo = table.repository(family, kind)
-    return Component(kind, name, f"{kind}-{family.lower()}", repo, folders)
+    return Component(kind, name, f"{kind}-{family.lower()}", repo, list(folders))
+
+
+def _extra_component(copy: Copy, table: ReferenceTable) -> Component:
+    component = _component(copy.kind, copy.family, copy.folders, table)
+    component.extra = True
+    component.warnings.append(
+        "copy outside the folders that CubeMX manages; it may not be part of the firmware"
+    )
+    return component
 
 
 def _packaged_components(
@@ -190,38 +256,34 @@ def _packaged_components(
 # --- version read from files ------------------------------------------------
 
 
-def _declaring_files(component: Component, folder: Path) -> list[Path]:
-    if component.kind == "hal":
-        return sorted(folder.glob("Src/stm32*_hal.c")) + sorted(folder.glob("Inc/stm32*_hal.h"))
-    if component.kind == "cmsis-device":
-        return [folder / "Include" / f"{folder.name.lower()}.h"]
-    if component.kind == "cmsis-core":
-        return [folder / "cmsis_version.h", *sorted(folder.glob("core_c*.h"))]
-    if component.kind == "freertos":
-        return [folder / "Source/include/task.h"]
-    return [folder / "Core/Src/usbd_core.c"]
+def _declaring_files(component: Component, folder: SourceFolder) -> list[Path]:
+    """Files that may state the version, best source first."""
+    family = component.table_key.rsplit("-", 1)[-1]
+    places, names = {
+        "hal": (
+            ("Src", "Inc"),
+            tuple(rf"stm32{family}xx?_hal{end}" for end in (r"\.c", r"\.h", r"_def\.h")),
+        ),
+        "cmsis-device": (("Include",), (rf"stm32{family}xx?\.h",)),
+        "cmsis-core": ((), (r"cmsis_version\.h", r"core_cm\d+(plus)?\.h")),
+        "usb-device": (("Core/Src", "Core/Inc"), (r"usbd_core\.c", r"usbd_core\.h")),
+        "freertos": (("Source/include", "include"), (r"task\.h",)),
+    }[component.kind]
+    folders = [folder.path, *(subfolder(folder.path, place) for place in places)]
+    files = [p for f in folders if f for p in sorted(f.iterdir()) if p.is_file()]
+    return [p for name in names for p in files if re.fullmatch(name, p.name, re.IGNORECASE)]
 
 
-_READERS: dict[str, Callable[[str], str | None]] = {
-    "hal": versions.hal_version,
-    "cmsis-device": versions.cmsis_device_version,
-    "cmsis-core": versions.cmsis_core_version,
-    "usb-device": versions.usb_device_version,
-    "freertos": versions.freertos_version,
-}
-
-
-def _read_versions(component: Component, root: Path) -> list[Evidence]:
-    """The version each copy of the component declares."""
+def _read_versions(component: Component, root: Path) -> list[list[Evidence]]:
+    """For each copy, what the first file that states a version says, highest number first."""
     found = []
     for folder in component.folders:
         for path in _declaring_files(component, folder):
-            if not path.is_file():
-                continue
-            version = _READERS[component.kind](path.read_text(encoding="utf-8", errors="replace"))
-            if version:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            stated = versions.statements(component.kind, text)
+            if stated:
                 source = path.relative_to(root).as_posix()
-                found.append(Evidence(Status.READ, source, version))
+                found.append([Evidence(Status.READ, source, v, place) for v, place in stated])
                 break
     return found
 
@@ -237,8 +299,9 @@ def _establish_version(
     table: ReferenceTable,
 ) -> None:
     """Weigh the evidence. Contradictions are always reported, never resolved silently."""
-    read = _read_versions(component, root)
-    component.evidence += read
+    statements = _read_versions(component, root)
+    component.evidence += [e for stated in statements for e in stated]
+    read = [stated[0] for stated in statements]
     if len({e.version for e in read}) > 1:
         listed = ", ".join(f"{e.version} in {e.source}" for e in read)
         component.warnings.append(f"copies declare different versions: {listed}")
@@ -269,6 +332,14 @@ def _establish_version(
                 f"but {ioc.package} contains {packaged.version}"
             )
 
+    if component.status is not Status.CONFIRMED:
+        for stated in statements:
+            if len(stated) > 1:
+                numbers = " but ".join(f"{e.version} in the {e.detail}" for e in stated)
+                component.warnings.append(
+                    f"{stated[0].source} states {numbers}; "
+                    "the lower number was probably not updated"
+                )
     if component.status is Status.READ:
         others = table.also_declared_by(component.repo, component.version)
         if others:

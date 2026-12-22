@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -61,7 +62,7 @@ SHARED = {
         "exclude": ("arm_",),
         "package_path": ("Drivers/CMSIS/Core/Include", "Drivers/CMSIS/Include"),
         "version_file": ("cmsis_version.h", "core_cm4.h"),
-        "reader": versions.cmsis_core_version,
+        "reader": partial(versions.declared, "cmsis-core"),
     },
     "usb-device": {
         "sources": [{"repo": f"{ST}/stm32-mw-usb-device", "tags": r"v\d+\.\d+\.\d+"}],
@@ -75,7 +76,7 @@ SHARED = {
         "include": ("Source/",),
         "package_path": "Middlewares/Third_Party/FreeRTOS",
         "version_file": "Source/include/task.h",
-        "reader": versions.freertos_version,
+        "reader": partial(versions.declared, "freertos"),
     },
 }
 
@@ -98,14 +99,14 @@ def family_components(family: str) -> dict[str, dict]:
             "include": ("Inc/", "Src/"),
             "package_path": f"Drivers/{stem}_HAL_Driver",
             "version_file": (f"Src/{stem}_hal.c", f"Inc/{stem}_hal.h"),
-            "reader": versions.hal_version,
+            "reader": partial(versions.declared, "hal"),
         },
         f"cmsis-device-{family}": {
             "sources": [{"repo": f"{ST}/cmsis-device-{family}", "tags": RELEASE_TAG}],
             "include": ("Include/", "Source/"),
             "package_path": f"Drivers/CMSIS/Device/ST/{stem}",
             "version_file": f"Include/{stem}.h",
-            "reader": versions.cmsis_device_version,
+            "reader": partial(versions.declared, "cmsis-device"),
         },
     }
 
@@ -361,12 +362,12 @@ def published_declaration(job: tuple[str, str, str, str]) -> str | None:
     """Version that a HAL or CMSIS Device release declares in its own source."""
     kind, stem, repo, tag = job
     if kind == "hal":
-        paths, reader = (f"Src/{stem}_hal.c", f"Inc/{stem}_hal.h"), versions.hal_version
+        paths = (f"Src/{stem}_hal.c", f"Inc/{stem}_hal.h")
     else:
-        paths, reader = (f"Include/{stem}.h",), versions.cmsis_device_version
+        paths = (f"Include/{stem}.h",)
     for path in paths:
         text = fetch(f"https://raw.githubusercontent.com/{repo}/{tag}/{path}")
-        if text and (version := reader(text)):
+        if text and (version := versions.declared(kind, text)):
             return version
     return None
 

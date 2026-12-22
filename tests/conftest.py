@@ -27,6 +27,7 @@ def hal_files(declared: str, uart: str) -> dict[str, str]:
         f"#define __STM32F3xx_HAL_VERSION_SUB2 (0x0{sub2}U)\n",
         "Src/stm32f3xx_hal_uart.c": f"/* uart {uart} */\nint uart;\n",
         "Inc/stm32f3xx_hal_uart.h": "/* never changes */\n",
+        "Inc/stm32f3xx_hal_def.h": "/* stands in for a file by STMicroelectronics */\n",
     }
 
 
@@ -43,12 +44,15 @@ HAL = {
     # Like the real v1.5.4: released without bumping the number in the source.
     "1.5.9": hal_files("1.5.8", "newest"),
 }
+USB_HEADER = {"Core/Inc/usbd_core.h": "/* mentions USBD_HandleTypeDef */\n"}
 USB = {
-    "2.5.2": {"Core/usbd_core.c": "/* 2.5.2 */\n", "Class/CDC/usbd_cdc.c": "/* cdc */\n"},
-    "2.5.3": {"Core/usbd_core.c": "/* 2.5.3 */\n", "Class/CDC/usbd_cdc.c": "/* cdc */\n"},
+    "2.5.2": {"Core/usbd_core.c": "/* 2.5.2 */\n", "Class/CDC/usbd_cdc.c": "/* cdc */\n"}
+    | USB_HEADER,
+    "2.5.3": {"Core/usbd_core.c": "/* 2.5.3 */\n", "Class/CDC/usbd_cdc.c": "/* cdc */\n"}
+    | USB_HEADER,
 }
 RTOS = {"10.0.1": rtos_files("10.0.1")}
-CORE = {"5.1": {"core_cm4.h": "/* core */\n"}}
+CORE = {"5.1": {"core_cm4.h": "/* CMSIS core */\n"}}
 
 
 def blob(text: str) -> str:
@@ -103,15 +107,23 @@ class ProjectBuilder:
     def __init__(self, root: Path, table: ReferenceTable):
         self.root, self.table = root, table
 
-    def ioc(self, package: str = "STM32Cube FW_F3 V1.11.6", family="STM32F3", ips=()) -> None:
+    def ioc(
+        self,
+        package: str = "STM32Cube FW_F3 V1.11.6",
+        family="STM32F3",
+        ips=(),
+        library_copy="1",
+        folder="",
+    ) -> None:
         lines = [
             "#MicroXplorer Configuration settings - do not modify",
             f"Mcu.Family={family}",
             *(f"Mcu.IP{i}={ip}" for i, ip in enumerate(ips)),
             f"ProjectManager.FirmwarePackage={package}",
             "ProjectManager.ProjectName=demo",
+            f"ProjectManager.LibraryCopy={library_copy}",
         ]
-        (self.root / "demo.ioc").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.write(folder, {"demo.ioc": "\n".join(lines) + "\n"})
 
     def write(self, folder: str, files: dict[str, str], newline: str = "\n") -> None:
         for name, text in files.items():

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import cached_property
 from importlib import resources
@@ -34,6 +35,15 @@ class Reference:
     def stated(self) -> str:
         """Version that the source files of this release state."""
         return self.declared or self.version
+
+
+@dataclass(frozen=True)
+class SourceFolder:
+    """A project folder and the place of its files inside a component."""
+
+    path: Path
+    prefix: str = ""  # path inside the component that the folder stands for
+    loose: bool = False  # files may be arranged differently and mixed with others
 
 
 @dataclass(frozen=True)
@@ -128,25 +138,53 @@ class ReferenceTable:
         """Other releases of `repo` whose source wrongly declares `version`."""
         return [t for t, d in self._data["misdeclared"].get(repo, {}).items() if d == version]
 
-    def compare(self, component: str, root: Path, folders: list[Path]) -> Comparison | None:
+    def compare(self, component: str, root: Path, folders: list[SourceFolder]) -> Comparison | None:
         """Compare all files of a component; None if no releases are known."""
         entry = self._data["components"].get(component)
         if entry is None:
             return None
         files, added = [], []
         for folder in folders:
-            for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-                key = path.relative_to(folder).as_posix()
+            candidates = _LooseLookup(entry["files"]) if folder.loose else None
+            for path in sorted(p for p in folder.path.rglob("*") if p.is_file()):
+                inside = path.relative_to(folder.path).as_posix()
+                name = path.relative_to(root).as_posix()
+                if candidates:
+                    keys = candidates(folder.prefix, inside)
+                    if keys:
+                        hashes = blob_ids(path.read_bytes())
+                        same = [k for k in keys if hashes & entry["files"][k].keys()]
+                        # Startup and system files are templates that projects adapt.
+                        if same or not all("/Templates/" in k for k in keys):
+                            files.append(ProjectFile(name, (same or keys)[0], hashes))
+                    continue
+                key = folder.prefix + inside
                 if not key.startswith(tuple(entry["include"])) or key.startswith(
                     tuple(entry["exclude"])
                 ):
                     continue
-                name = path.relative_to(root).as_posix()
                 if key in entry["files"]:
                     files.append(ProjectFile(name, key, blob_ids(path.read_bytes())))
                 elif path.suffix.lower() in SOURCE_SUFFIXES:
                     added.append(ProjectFile(name, key, frozenset()))
         return Comparison(self.references(component), files, added, entry["files"])
+
+
+class _LooseLookup:
+    """Find the published paths a file can have come from if folders were rearranged."""
+
+    def __init__(self, published: Iterable[str]):
+        self._by_path: dict[str, list[str]] = {}
+        self._by_name: dict[str, list[str]] = {}
+        for path in published:
+            self._by_path.setdefault(path.lower(), []).append(path)
+            self._by_name.setdefault(path.rsplit("/", 1)[-1].lower(), []).append(path)
+
+    def __call__(self, prefix: str, inside: str) -> list[str]:
+        matches = self._by_path.get((prefix + inside).lower(), [])
+        if not matches and "/" not in inside:
+            matches = self._by_name.get(inside.lower(), [])
+        return matches
 
 
 def blob_ids(content: bytes) -> frozenset[str]:

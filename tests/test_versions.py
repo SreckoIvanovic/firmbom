@@ -54,19 +54,42 @@ def test_cmsis_core_alias_is_not_a_number():
 
 
 def test_freertos():
-    assert versions.freertos_version('#define tskKERNEL_VERSION_NUMBER "V10.4.6+"') == "10.4.6"
-    assert versions.freertos_version("nothing here") is None
+    text = '#define tskKERNEL_VERSION_NUMBER "V10.4.6+"'
+    assert versions.declared("freertos", text) == "10.4.6"
+    assert versions.declared("freertos", "nothing here") is None
 
 
-def test_freertos_banner_wins_over_a_stale_macro():
+def test_stale_macro_is_the_lower_number():
     text = '/*\n * FreeRTOS Kernel V10.2.1\n */\n#define tskKERNEL_VERSION_NUMBER "V10.2.0"\n'
-    assert versions.freertos_version(text) == "10.2.1"
+    assert versions.statements("freertos", text) == [
+        ("10.2.1", "file header"),
+        ("10.2.0", "version macro"),
+    ]
+
+
+def test_stale_header_is_the_lower_number():
+    # As in the real stm32f7xx.h of CMSIS Device F7 1.0.3.
+    text = "/** @version V1.0.2 */\n" + st_macros("__STM32F7_CMSIS_VERSION", "0x01", "0x00", "0x03")
+    assert versions.statements("cmsis-device", text) == [
+        ("1.0.3", "version macro"),
+        ("1.0.2", "file header"),
+    ]
+
+
+def test_same_number_twice_is_one_statement():
+    text = "/** @version V2.3.8 */\n" + st_macros("__STM32F3_CMSIS_VERSION", "0x02", "0x03", "0x08")
+    assert versions.statements("cmsis-device", text) == [("2.3.8", "version macro")]
+
+
+def test_core_header_version_is_not_the_cmsis_version():
+    text = "/* @version V5.0.8 */\n#define __CM_CMSIS_VERSION_MAIN (5U)\n"
+    assert versions.declared("cmsis-core", text) is None
 
 
 def test_usb_device_header():
     text = "/**\n  * @file    usbd_core.c\n  * @version V2.4.2\n  * @date    11-December-2015\n"
-    assert versions.usb_device_version(text) == "2.4.2"
-    assert versions.usb_device_version("/* no version line, as in 2.5 and later */") is None
+    assert versions.declared("usb-device", text) == "2.4.2"
+    assert versions.declared("usb-device", "/* no version, as in 2.5 and later */") is None
 
 
 def test_release_notes_ignore_other_numbers():
@@ -79,3 +102,22 @@ def test_release_notes_ignore_other_numbers():
 def test_release_notes_newest_first():
     html = "<h1>Release Notes</h1><label>V2.11.6 / <b>x</b></label><label>V2.11.5</label>"
     assert versions.release_notes_version(html) == "2.11.6"
+
+
+def core_macros(prefix: str, main: str, sub: str) -> str:
+    return f"#define {prefix}_CMSIS_VERSION_MAIN  ({main})\n#define {prefix}_CMSIS_VERSION_SUB   ({sub})\n"
+
+
+@pytest.mark.parametrize(
+    ("header", "main", "sub", "expected"),
+    [
+        ("V3.20", "0x03", "0x20", ["3.20"]),
+        ("V4.00", "0x04", "0x00", ["4.00"]),
+        ("V4.30", "0x04U", "0x1EU", ["4.30"]),
+        # The macro was not updated in this release.
+        ("V4.10", "0x04", "0x00", ["4.10", "4.00"]),
+    ],
+)
+def test_numbers_in_old_cmsis_core_headers(header, main, sub, expected):
+    text = f"/* @version  {header} */\n" + core_macros("__CM4", main, sub)
+    assert [v for v, _ in versions.statements("cmsis-core", text)] == expected

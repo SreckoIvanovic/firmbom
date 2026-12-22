@@ -16,6 +16,7 @@ class Ioc:
     package_family: str | None  # "F3", from the firmware package name
     package_version: str | None  # "1.11.6"
     custom_package: bool
+    references_package: bool  # libraries are used from the package folder, not copied
     ips: tuple[str, ...]
 
     @property
@@ -75,5 +76,7 @@ def read_ioc(path: Path) -> Ioc:
         custom_package=_is_custom(
             properties.get("ProjectManager.CustomerFirmwarePackage", ""), package
         ),
+        # CubeMX: 0 copies all libraries, 1 the necessary files, 2 only refers to them.
+        references_package=properties.get("ProjectManager.LibraryCopy") == "2",
         ips=tuple(sorted(ips)),
     )

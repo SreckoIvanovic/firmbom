@@ -70,7 +70,7 @@ def build_sbom(
 def _component(component: Component, table: ReferenceTable) -> dict:
     result = {
         "type": "library",
-        "bom-ref": component.table_key,
+        "bom-ref": component.ref,
         "supplier": {"name": "STMicroelectronics"},
         "name": component.name,
     }

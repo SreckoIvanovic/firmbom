@@ -45,7 +45,10 @@ def main(argv: list[str] | None = None) -> int:
 def summary(project: Project) -> str:
     rows = [("COMPONENT", "VERSION", "STATUS")]
     rows += [(c.name, c.version or "unknown", c.status.value) for c in project.components]
-    widths = [max(len(row[i]) for row in rows) for i in range(3)]
+    if any(c.extra for c in project.components):
+        places = (c.locations[0] if c.locations else "" for c in project.components)
+        rows = [(*row, place) for row, place in zip(rows, ("LOCATION", *places))]
+    widths = [max(map(len, column)) for column in zip(*rows)]
     lines = ["  ".join(v.ljust(w) for v, w in zip(row, widths)).rstrip() for row in rows]
     warnings = list(project.warnings)
     warnings += [f"{c.name}: {w}" for c in project.components for w in c.warnings]

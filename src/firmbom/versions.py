@@ -40,26 +40,65 @@ def cmsis_core_version(text: str) -> str | None:
     parts = _macros(text, r"__(?:CM|CM\d+(?:PLUS)?|SC\d+)_CMSIS_VERSION", ("MAIN", "SUB"))
     if parts.keys() != {"MAIN", "SUB"}:
         return None
+    if parts["MAIN"] < 4:  # 0x20 stands for 3.20 there, but 0x1E for 4.30
+        return f"{parts['MAIN']}.{parts['SUB']:02x}"
+    if parts["MAIN"] == 4:
+        return f"{parts['MAIN']}.{parts['SUB']:02d}"
     return f"{parts['MAIN']}.{parts['SUB']}"
 
 
-def freertos_version(text: str) -> str | None:
-    """Version from the banner of task.h, or from its `tskKERNEL_VERSION_NUMBER`.
+def cmsis_core_header(text: str) -> str | None:
+    """`@version V4.10`. Since CMSIS 5 that line has three parts and numbers only the file."""
+    match = re.search(r"@version[ \t]+V(\d+\.\d+)(?![.\d])", text[:3000])
+    return match.group(1) if match else None
 
-    The banner comes first because it is right in every release ST has published,
-    while the macro in V10.2.1 still says V10.2.0.
-    """
-    banner = re.search(r"\bFreeRTOS (?:Kernel )?V(\d+\.\d+\.\d+)", text)
-    if banner:
-        return banner.group(1)
+
+def freertos_macro(text: str) -> str | None:
     match = re.search(r'#[ \t]*define[ \t]+tskKERNEL_VERSION_NUMBER[ \t]+"V?(\d+\.\d+\.\d+)', text)
     return match.group(1) if match else None
 
 
-def usb_device_version(text: str) -> str | None:
-    """`@version V2.4.2` in the header of usbd_core.c. ST dropped that line in 2.5."""
-    match = re.search(r"@version[ \t]+V(\d+\.\d+\.\d+)", text)
+def freertos_banner(text: str) -> str | None:
+    match = re.search(r"\bFreeRTOS (?:Kernel )?V(\d+\.\d+\.\d+)", text)
     return match.group(1) if match else None
+
+
+def header_version(text: str) -> str | None:
+    """`@version V2.4.2` in the comment that opens a file. ST dropped that line around 2018."""
+    match = re.search(r"@version[ \t]+V(\d+\.\d+\.\d+)", text[:3000])
+    return match.group(1) if match else None
+
+
+_MACRO, _HEADER = "version macro", "file header"
+_READERS = {
+    "hal": ((hal_version, _MACRO), (header_version, _HEADER)),
+    "cmsis-device": ((cmsis_device_version, _MACRO), (header_version, _HEADER)),
+    "cmsis-core": ((cmsis_core_version, _MACRO), (cmsis_core_header, _HEADER)),
+    "usb-device": ((header_version, _HEADER),),
+    "freertos": ((freertos_macro, _MACRO), (freertos_banner, _HEADER)),
+}
+
+
+def statements(kind: str, text: str) -> list[tuple[str, str]]:
+    """Every different (version, place) that a file states, highest version first.
+
+    Two numbers in one file mean that one was not updated for the release, so the
+    lower one is out of date. This held for each such file found: the macro was left
+    behind in CMSIS-Core 4.10, FreeRTOS 10.2.1, CMSIS Device F0 2.1.0 and 2.2.0 and
+    HAL F4 1.7.0, the header in CMSIS Device F7 1.0.3.
+    """
+    found: dict[tuple[int, ...], tuple[str, str]] = {}
+    for reader, place in _READERS[kind]:
+        if version := reader(text):
+            number = tuple(int(n) for n in version.split("-")[0].split("."))
+            found.setdefault(number, (version, place))
+    return [found[number] for number in sorted(found, reverse=True)]
+
+
+def declared(kind: str, text: str) -> str | None:
+    """The version a file states; the highest if it states several."""
+    stated = statements(kind, text)
+    return stated[0][0] if stated else None
 
 
 def release_notes_version(html: str) -> str | None:

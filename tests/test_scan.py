@@ -44,7 +44,7 @@ def test_modified_file_is_named(project):
     hal = project.component("hal")
     assert (hal.version, hal.status) == ("1.5.7", Status.READ)
     assert hal.differing == [("Drivers/STM32F3xx_HAL_Driver/Src/stm32f3xx_hal_uart.c", [])]
-    assert has_warning(hal, "1 of 3 files differ", "stm32f3xx_hal_uart.c (in no known release)")
+    assert has_warning(hal, "1 of 4 files differ", "stm32f3xx_hal_uart.c (in no known release)")
 
 
 def test_file_from_another_release_is_not_called_modified(project):
@@ -85,6 +85,31 @@ def test_version_shared_by_a_misnumbered_release_is_flagged(project):
     assert has_warning(project.component("hal"), "v1.5.9 also declares 1.5.8")
 
 
+def device_header(macro: str) -> str:
+    main, sub1, sub2 = macro.split(".")
+    return (
+        "/**\n  * @version V2.1.0\n  */\n"
+        f"#define __STM32F3_DEVICE_VERSION_MAIN (0x0{main})\n"
+        f"#define __STM32F3_DEVICE_VERSION_SUB1 (0x0{sub1})\n"
+        f"#define __STM32F3_DEVICE_VERSION_SUB2 (0x0{sub2})\n"
+    )
+
+
+def test_two_numbers_in_one_file_are_both_reported(project):
+    folder = "Drivers/CMSIS/Device/ST/STM32F3xx"
+    project.write(folder, {"Include/stm32f3xx.h": device_header("2.0.0")})
+    device = project.component("cmsis-device")
+    assert (device.version, device.status) == ("2.1.0", Status.READ)
+    assert has_warning(device, "2.1.0 in the file header but 2.0.0 in the version macro")
+    assert {e.version for e in device.evidence} == {"2.1.0", "2.0.0"}
+
+
+def test_agreeing_numbers_give_no_warning(project):
+    folder = "Drivers/CMSIS/Device/ST/STM32F3xx"
+    project.write(folder, {"Include/stm32f3xx.h": device_header("2.1.0")})
+    assert not has_warning(project.component("cmsis-device"), "states")
+
+
 # --- derivation from the ST package ---
 
 
@@ -114,7 +139,7 @@ def test_modified_library_without_a_number_is_derived_and_flagged(project):
     project.usb(USB["2.5.3"] | {"Class/CDC/usbd_cdc.c": "/* mine */\n"})
     usb = project.component("usb-device")
     assert (usb.version, usb.status) == ("2.5.3", Status.DERIVED)
-    assert has_warning(usb, "1 of 2 files differ")
+    assert has_warning(usb, "1 of 3 files differ")
 
 
 def test_package_is_not_trusted_against_the_files(project):
