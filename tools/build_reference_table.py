@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build src/firmbom/data/st_reference.json from public Git repositories.
 
 The table holds only facts about published sources: tag names, commit ids, file
