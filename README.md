@@ -116,6 +116,32 @@ STM32F3xx_HAL_Driver  1.5.7    confirmed-by-hash  old/STM32F3xx_HAL_Driver
 warning: STM32F3xx_HAL_Driver: copy outside the folders that CubeMX manages; it may not be part of the firmware
 ```
 
+### Which components are in the firmware
+
+A library in the project folder is not necessarily in the firmware. The linker's map file shows which
+object files it used. Here, FreeRTOS was compiled, but nothing calls it:
+
+```
+$ firmbom project --map project/build/project.map -o sbom.json
+COMPONENT             VERSION  STATUS             FIRMWARE
+STM32F3xx_HAL_Driver  1.5.8    confirmed-by-hash  linked
+cmsis-device-f3       2.3.8    confirmed-by-hash  linked
+CMSIS-Core            5.1      confirmed-by-hash  unknown
+FreeRTOS-Kernel       10.3.1   confirmed-by-hash  not-linked
+
+warning: FreeRTOS-Kernel: project files are 10.3.1, but STM32Cube FW_F3 V1.11.6 contains 10.0.1
+```
+
+Map files from GNU ld (STM32CubeIDE, Make, CMake), Arm armlink (Keil) and IAR ilink are supported.
+In the SBOM, linked components have the scope `required` and list their linked source files. Components
+that are not linked stay in the SBOM with the scope `excluded`.
+
+FirmBOM answers `unknown` when the map file does not tell: always for CMSIS-Core, which consists of
+headers, after link-time optimization or a CMake unity build, and when two copies have files of the same name and the map
+file gives no paths. The map file has to come from a build of the same state of the project. FirmBOM
+warns if it names library files that the project does not contain, but it cannot notice every old map
+file.
+
 CycloneDX requires a confidence number. The values 1, 0.8 and 0.5 only rank the three methods; they
 are not measured probabilities.
 
@@ -131,6 +157,8 @@ Tested with Grype 0.124.0 and its database of 2026-12-22. For the SBOM of the ST
 package it reports six CVEs in FreeRTOS 10.0.1, the same six that the NVD lists for that version.
 For the example project above it reports none; see the note on CPE names under
 [Limitations](#limitations).
+
+Grype ignores the scope: it also reports vulnerabilities of components marked `excluded`.
 
 ## What is covered
 
@@ -187,6 +215,20 @@ The three wrong versions in the second sample were all CMSIS-Core: two were 4.0 
 one was read from the wrong header. Another 47 copies in these projects could not be settled by the
 script, mostly because they are old, mixed or incomplete. They are not counted.
 
+Reading map files was checked on 39 builds from 37 projects whose repositories contain both the map
+file and the linked program. The debug data and symbols of the program show independently which code
+is in it:
+
+| | Components | Result |
+|---|---|---|
+| In use, and FirmBOM says `linked` | 103 | correct |
+| Not in use, and FirmBOM says `not-linked` | 1 | correct |
+| FirmBOM says `unknown` because of link-time optimization | 3 | left open |
+
+CMSIS-Core is not counted. Unused libraries are rare in these projects, but unused files are not: of
+the HAL, USB and FreeRTOS source files in them, 1064 are missing from the map files, and none of
+those is in a program. 24 of the 39 builds were chosen before the code was run on them.
+
 ## Limitations
 
 - A library is recognized by its main header. A few ST files copied into user code without it are not
@@ -197,8 +239,8 @@ script, mostly because they are old, mixed or incomplete. They are not counted.
   not on GitHub.
 - Only the five components above are looked for. BSP, FatFs, LwIP, Mbed TLS, USB Host and
   X-CUBE packs are not, and the SBOM marks itself as incomplete.
-- Components are listed because they are in the project, not because they are linked into the
-  firmware.
+- Without a map file, components are listed because they are in the project, not because they are
+  linked into the firmware. Map files from the SEGGER and LLVM linkers are not supported.
 - A derived version is what the package contains. If the libraries in use were replaced by hand
   and are not in the project folder, the derived version is wrong.
 - CMSIS-Core is reported with its own number, such as 5.1, which is not the CMSIS release number.
@@ -217,7 +259,7 @@ This is not the first SBOM tool for STM32 projects. The notes below are from Dec
 was also run on the 81 projects above; the other two were only read about.
 
 - [fwsbom](https://github.com/chen-embedded/fwsbom) reads versions from files, handles linker
-  `.map` files and looks up vulnerabilities in the NVD. FirmBOM does neither of the last two.
+  `.map` files and looks up vulnerabilities in the NVD. FirmBOM does not do the last.
 - [fwsbom-stm32](https://github.com/Xperience94/fwsbom-stm32) is a fork of it that adds CMSIS
   Device, BSP and `.d` files.
 - [gangmu](https://github.com/GANGMU-SBOM/gangmu) covers embedded projects in general and
