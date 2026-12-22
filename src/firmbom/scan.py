@@ -44,7 +44,7 @@ class Component:
     version: str | None = None
     status: Status = Status.UNKNOWN
     reference: Reference | None = None  # exact published state, if established
-    baseline: Reference | None = None  # release that a modified copy is based on
+    baseline: Reference | None = None  # closest release when the files match none
     differing: list[tuple[str, list[str]]] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     compared: int = 0
@@ -194,14 +194,14 @@ def _declaring_files(component: Component, folder: Path) -> list[Path]:
         return [folder / "cmsis_version.h", *sorted(folder.glob("core_c*.h"))]
     if component.kind == "freertos":
         return [folder / "Source/include/task.h"]
-    return [folder / "Release_Notes.html"]
+    return [folder / "Core/Src/usbd_core.c"]
 
 
 _READERS: dict[str, Callable[[str], str | None]] = {
     "hal": versions.hal_version,
     "cmsis-device": versions.cmsis_device_version,
     "cmsis-core": versions.cmsis_core_version,
-    "usb-device": versions.release_notes_version,
+    "usb-device": versions.usb_device_version,
     "freertos": versions.freertos_version,
 }
 
@@ -390,7 +390,7 @@ def _package_note(packaged: Reference) -> str:
 
 
 def _describe(path: str, known: list[str]) -> str:
-    return f"{path} (from {' or '.join(known)})" if known else f"{path} (modified)"
+    return f"{path} (from {' or '.join(known)})" if known else f"{path} (in no known release)"
 
 
 def _shorten(items: list[str], limit: int = 5) -> str:

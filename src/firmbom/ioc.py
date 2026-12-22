@@ -29,6 +29,13 @@ class Ioc:
         return any(re.fullmatch(rf"{ip}(_C?M\d\w*)?", name) for name in self.ips)
 
 
+def _is_custom(folder: str, package: re.Match | None) -> bool:
+    """CubeMX also fills in this folder when it is the unmodified package's own."""
+    name = re.split(r"[\\/]", folder.rstrip("\\/"))[-1]
+    standard = f"STM32Cube_FW_{package.group(1)}_V{package.group(2)}" if package else None
+    return bool(folder) and name != standard
+
+
 def parse_properties(text: str) -> dict[str, str]:
     """Parse the Java properties syntax used by CubeMX, one `key=value` per line."""
     properties = {}
@@ -65,6 +72,8 @@ def read_ioc(path: Path) -> Ioc:
         family=family.group(1).upper() if family else None,
         package_family=package.group(1).upper() if package else None,
         package_version=package.group(2) if package else None,
-        custom_package=bool(properties.get("ProjectManager.CustomerFirmwarePackage")),
+        custom_package=_is_custom(
+            properties.get("ProjectManager.CustomerFirmwarePackage", ""), package
+        ),
         ips=tuple(sorted(ips)),
     )

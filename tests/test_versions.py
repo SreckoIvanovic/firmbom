@@ -58,6 +58,17 @@ def test_freertos():
     assert versions.freertos_version("nothing here") is None
 
 
+def test_freertos_banner_wins_over_a_stale_macro():
+    text = '/*\n * FreeRTOS Kernel V10.2.1\n */\n#define tskKERNEL_VERSION_NUMBER "V10.2.0"\n'
+    assert versions.freertos_version(text) == "10.2.1"
+
+
+def test_usb_device_header():
+    text = "/**\n  * @file    usbd_core.c\n  * @version V2.4.2\n  * @date    11-December-2015\n"
+    assert versions.usb_device_version(text) == "2.4.2"
+    assert versions.usb_device_version("/* no version line, as in 2.5 and later */") is None
+
+
 def test_release_notes_newest_first():
     html = "<h1>Release Notes</h1><label>V2.11.6 / <b>x</b></label><label>V2.11.5</label>"
     assert versions.release_notes_version(html) == "2.11.6"

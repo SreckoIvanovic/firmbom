@@ -86,6 +86,7 @@ COMPONENTS = {
 
 PACKAGE_REPO = f"{ST}/STM32CubeF3"
 PACKAGE_FAMILY = "F3"
+SHARED = ("cmsis-core", "usb-device", "freertos")
 UPSTREAM_FREERTOS = "FreeRTOS/FreeRTOS-Kernel"
 # fmt: off
 FAMILIES = (
@@ -247,6 +248,40 @@ def build_packages(components: dict[str, list[dict]], repos: dict[str, Repo]) ->
     return packages
 
 
+def add_shared_snapshots(components: dict[str, list[dict]], repos: dict[str, Repo]) -> None:
+    """Add untagged states of family-independent components from all STM32Cube packages.
+
+    ST changes middleware inside packages without tagging it. Without these states
+    such files would look as if the user had edited them.
+    """
+    for family in FAMILIES:
+        package_repo = repos[f"{ST}/STM32Cube{family.upper()}"]
+        for tag in package_repo.tags(r"v\d+\.\d+\.\d+"):
+            files, _ = package_repo.tree(tag)  # submodules point at the component repositories
+            for name in SHARED:
+                spec = COMPONENTS[name]
+                paths = as_tuple(spec["package_path"])
+                found = next((f for p in paths if (f := under(files, p + "/"))), {})
+                tracked = compared(spec, found)
+                if not tracked or any(r["files"] == tracked for r in components[name]):
+                    continue
+                version = declared_version(spec, package_repo, found)
+                if version is None:
+                    print(f"  skipped {name} in {family} {tag}: no version", file=sys.stderr)
+                    continue
+                components[name].append(
+                    {
+                        "version": version,
+                        "repo": package_repo.name,
+                        "ref": tag,
+                        "commit": package_repo.commit(tag),
+                        "untagged": True,
+                        "package": f"{package_repo.name.split('/')[1]} {tag}",
+                        "files": tracked,
+                    }
+                )
+
+
 def release_tags(repo: str) -> list[str]:
     out = subprocess.run(
         ["git", "ls-remote", "--tags", "--refs", f"https://github.com/{repo}"],
@@ -330,12 +365,14 @@ def main() -> int:
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
 
-    names = {s["repo"] for c in COMPONENTS.values() for s in c["sources"]} | {PACKAGE_REPO}
+    names = {s["repo"] for c in COMPONENTS.values() for s in c["sources"]}
+    names |= {f"{ST}/STM32Cube{f.upper()}" for f in FAMILIES}
     with ThreadPoolExecutor(16) as pool:
         repos = dict(zip(names, pool.map(lambda n: Repo(n, args.cache), names)))
         built = pool.map(lambda kv: build_component(kv[0], kv[1], repos), COMPONENTS.items())
         components = dict(zip(COMPONENTS, built))
         packages = build_packages(components, repos)
+        add_shared_snapshots(components, repos)
 
         families = family_repositories()
         wanted = sorted({r for f in families.values() for r in f.values()} | {UPSTREAM_FREERTOS})

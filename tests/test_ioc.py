@@ -1,3 +1,5 @@
+import pytest
+
 from firmbom.ioc import parse_properties, read_ioc
 
 
@@ -26,3 +28,21 @@ def test_missing_fields(tmp_path):
     ioc = read_ioc(path)
     assert ioc.project_name == "bare"
     assert ioc.family is None and ioc.package is None and ioc.ips == ()
+
+
+@pytest.mark.parametrize(
+    "folder, custom",
+    [
+        ("", False),
+        ("/home/me/STM32Cube/Repository/STM32Cube_FW_F3_V1.11.6", False),
+        (r"C\:\\Users\\me\\STM32Cube_FW_F3_V1.11.6", False),
+        ("/home/me/STM32Cube_FW_F3_V1.11.5", True),
+        ("/home/me/our-fork", True),
+    ],
+)
+def test_custom_package_folder(project, folder, custom):
+    project.ioc()
+    path = project.root / "demo.ioc"
+    with path.open("a", encoding="utf-8") as file:
+        file.write(f"ProjectManager.CustomerFirmwarePackage={folder}\n")
+    assert read_ioc(path).custom_package is custom

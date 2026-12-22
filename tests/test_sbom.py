@@ -53,7 +53,7 @@ def test_modified_component_descends_from_the_release(project):
     assert "purl" not in hal
     ancestor = hal["pedigree"]["ancestors"][0]
     assert ancestor["purl"] == "pkg:github/stmicroelectronics/stm32f3xx-hal-driver@v1.5.7"
-    assert properties(hal, "modified-file") == [
+    assert properties(hal, "unrecognized-file") == [
         "Drivers/STM32F3xx_HAL_Driver/Src/stm32f3xx_hal_uart.c"
     ]
 

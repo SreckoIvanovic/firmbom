@@ -44,7 +44,7 @@ def test_modified_file_is_named(project):
     hal = project.component("hal")
     assert (hal.version, hal.status) == ("1.5.7", Status.READ)
     assert hal.differing == [("Drivers/STM32F3xx_HAL_Driver/Src/stm32f3xx_hal_uart.c", [])]
-    assert has_warning(hal, "1 of 3 files differ", "stm32f3xx_hal_uart.c (modified)")
+    assert has_warning(hal, "1 of 3 files differ", "stm32f3xx_hal_uart.c (in no known release)")
 
 
 def test_file_from_another_release_is_not_called_modified(project):

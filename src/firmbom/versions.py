@@ -43,8 +43,21 @@ def cmsis_core_version(text: str) -> str | None:
 
 
 def freertos_version(text: str) -> str | None:
-    """`tskKERNEL_VERSION_NUMBER` in task.h, for example "V10.0.1"."""
+    """Version from the banner of task.h, or from its `tskKERNEL_VERSION_NUMBER`.
+
+    The banner comes first because it is right in every release ST has published,
+    while the macro in V10.2.1 still says V10.2.0.
+    """
+    banner = re.search(r"\bFreeRTOS (?:Kernel )?V(\d+\.\d+\.\d+)", text)
+    if banner:
+        return banner.group(1)
     match = re.search(r'#[ \t]*define[ \t]+tskKERNEL_VERSION_NUMBER[ \t]+"V?(\d+\.\d+\.\d+)', text)
+    return match.group(1) if match else None
+
+
+def usb_device_version(text: str) -> str | None:
+    """`@version V2.4.2` in the header of usbd_core.c. ST dropped that line in 2.5."""
+    match = re.search(r"@version[ \t]+V(\d+\.\d+\.\d+)", text)
     return match.group(1) if match else None
 
 

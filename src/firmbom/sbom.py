@@ -111,7 +111,7 @@ def _github(repo: str, ref: str) -> str:
 
 
 def _pedigree(component: Component, purl: str | None) -> dict:
-    """A modified copy is not the published release; it descends from it."""
+    """Files that match no release: name the closest one, not as the identity."""
     ancestor = {"type": "library", "name": component.name, "version": component.baseline.version}
     if purl:
         ancestor["purl"] = purl
@@ -159,7 +159,7 @@ def _properties(component: Component) -> list[dict]:
     if component.compared:
         properties.append(_property("files-compared", str(component.compared)))
     for path, known in component.differing:
-        name = "file-from-other-release" if known else "modified-file"
+        name = "file-from-other-release" if known else "unrecognized-file"
         properties.append(_property(name, f"{path} ({', '.join(known)})" if known else path))
     properties += [_property("added-file", path) for path in component.added]
     properties += [_property("warning", w) for w in component.warnings]
