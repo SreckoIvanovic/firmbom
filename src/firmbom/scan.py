@@ -109,7 +109,8 @@ def _find_components(root: Path, ioc: Ioc | None, table: ReferenceTable) -> list
         ("cmsis-device", drivers / "CMSIS/Device/ST", r"STM32(\w+?)x{1,2}"),
     ):
         for folder in sorted(parent.iterdir()) if parent.is_dir() else ():
-            match = re.fullmatch(pattern, folder.name)
+            # ST writes STM32F3xx, but STM32WB0X and STM32WL3X.
+            match = re.fullmatch(pattern, folder.name, re.IGNORECASE)
             if match and folder.is_dir():
                 found.append(_family_component(kind, match.group(1), [folder], table))
         if ioc and ioc.family and not any(c.kind == kind for c in found):
@@ -177,7 +178,11 @@ def _packaged_components(
         return {}
     packaged = table.packaged(ioc.package_family, ioc.package_version)
     if packaged is None:
-        warnings.append(f"{ioc.package} is not in the reference table; it may need an update")
+        if table.predates_packages(ioc.package_family, ioc.package_version):
+            reason = "is older than the packages ST has published on GitHub"
+        else:
+            reason = "is not in the reference table, which may need an update"
+        warnings.append(f"{ioc.package} {reason}; versions cannot be derived from it")
         return {}
     return packaged
 

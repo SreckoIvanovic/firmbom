@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from html import unescape
 
 _NUMBER = r"\(?\s*(0[xX][0-9a-fA-F]+|\d+)[uU]?[lL]*\s*\)?"
 
@@ -62,6 +63,13 @@ def usb_device_version(text: str) -> str | None:
 
 
 def release_notes_version(html: str) -> str | None:
-    """Newest entry of an ST Release_Notes.html, which lists versions newest first."""
-    match = re.search(r"\bV(\d+\.\d+\.\d+)\b", re.sub(r"<[^>]*>", " ", html))
+    """Newest entry of an ST Release_Notes.html, which lists versions newest first.
+
+    Entries look like "V1.5.4 / 23-July-2020". The date tells them from other
+    numbers in the text, such as toolchain versions.
+    """
+    text = unescape(re.sub(r"<[^>]*>", " ", html))
+    match = re.search(r"\b[Vv]?(\d+\.\d+\.\d+)\s*/[^/]{3,20}?\b20\d\d\b", text) or re.search(
+        r"\bV(\d+\.\d+\.\d+)\b", text
+    )
     return match.group(1) if match else None

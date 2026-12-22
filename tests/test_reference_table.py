@@ -23,7 +23,31 @@ def test_f3_package_contents(bundled):
 
 def test_unknown_package(bundled):
     assert bundled.packaged("F3", "9.9.9") is None
-    assert not bundled.has_package_family("F4")
+    assert not bundled.has_package_family("MP1")
+
+
+def test_every_family_has_hal_device_and_packages(bundled):
+    families = bundled._data["families"]
+    assert len(families) == 25
+    for family in families:
+        assert bundled.references(f"hal-{family}")
+        assert bundled.references(f"cmsis-device-{family}")
+        for version in bundled._data["packages"][family.upper()]:
+            contents = bundled.packaged(family.upper(), version)
+            assert {f"hal-{family}", f"cmsis-device-{family}", "cmsis-core"} <= contents.keys()
+
+
+def test_f4_package_contents(bundled):
+    # As in the release notes of STM32CubeF4 v1.28.0.
+    versions = {c: r.version for c, r in bundled.packaged("F4", "1.28.0").items()}
+    assert (versions["hal-f4"], versions["cmsis-device-f4"]) == ("1.8.2", "2.6.9")
+
+
+def test_release_with_a_wrong_tag(bundled):
+    # ST's release notes and source both say 1.6.0; there never was a 1.5.0.
+    release = next(r for r in bundled.references("cmsis-device-wb") if r.ref == "v1.5.0")
+    assert (release.version, release.stated) == ("1.6.0", "1.6.0")
+    assert not bundled.also_declared_by(release.repo, "1.6.0")
 
 
 def test_release_with_a_wrong_number_in_its_source(bundled):

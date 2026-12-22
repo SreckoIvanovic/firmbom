@@ -141,6 +141,7 @@ def test_conflict_between_files_and_package_reports_both(project):
     "package, family, message",
     [
         ("STM32Cube FW_F3 V9.9.9", "STM32F3", "not in the reference table"),
+        ("STM32Cube FW_F3 V1.9.0", "STM32F3", "older than the packages"),
         ("STM32Cube FW_F4 V1.28.1", "STM32F4", "no reference data"),
         ("", "STM32F3", "does not name"),
     ],
@@ -197,3 +198,23 @@ def test_copies_with_different_versions_are_reported(project):
 
 def test_helper_declares_what_it_says():
     assert "0x07U" in hal_files("1.5.7", "x")["Src/stm32f3xx_hal.c"]
+
+
+def test_folder_name_with_a_capital_x(tmp_path, table):
+    folder = tmp_path / "Drivers/CMSIS/Device/ST/STM32WB0X"
+    folder.mkdir(parents=True)
+    names = [c.name for c in scan(tmp_path, table).components]
+    assert names == ["cmsis-device-wb0"]
+
+
+def test_two_versions_with_the_same_files_are_not_a_confirmation(project):
+    data = project.table._data["components"]["hal-f3"]
+    data["references"].append(data["references"][1] | {"version": "1.6.0", "ref": "v1.6.0"})
+    for blobs in data["files"].values():
+        for indexes in blobs.values():
+            if 1 in indexes:
+                indexes.append(3)
+    project.ioc()
+    project.hal(HAL["1.5.8"])
+    hal = project.component("hal")
+    assert (hal.version, hal.status) == ("1.5.8", Status.READ)

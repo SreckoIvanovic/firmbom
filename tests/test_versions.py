@@ -69,6 +69,13 @@ def test_usb_device_header():
     assert versions.usb_device_version("/* no version line, as in 2.5 and later */") is None
 
 
+def test_release_notes_ignore_other_numbers():
+    html = (
+        "<p>Built with EWARM V8.20.2</p><h2>v1.6.0 / 05-June-2020</h2><h2>V1.4.0 / 12-May-2019</h2>"
+    )
+    assert versions.release_notes_version(html) == "1.6.0"
+
+
 def test_release_notes_newest_first():
     html = "<h1>Release Notes</h1><label>V2.11.6 / <b>x</b></label><label>V2.11.5</label>"
     assert versions.release_notes_version(html) == "2.11.6"

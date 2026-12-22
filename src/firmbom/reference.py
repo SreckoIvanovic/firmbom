@@ -101,6 +101,15 @@ class ReferenceTable:
     def has_package_family(self, family: str) -> bool:
         return family in self._data["packages"]
 
+    def predates_packages(self, family: str, version: str) -> bool:
+        """True if the package is older than any that ST has published on GitHub."""
+
+        def key(text: str) -> list[int]:
+            return [int(n) for n in text.split(".")]
+
+        known = self._data["packages"].get(family, {})
+        return bool(known) and key(version) < min(map(key, known))
+
     def packaged(self, family: str, version: str) -> dict[str, Reference] | None:
         """Component references shipped in an STM32Cube package, if it is known."""
         package = self._data["packages"].get(family, {}).get(version)
