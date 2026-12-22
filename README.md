@@ -12,9 +12,10 @@ The number written in the source is not always there, and not always right:
 
 - Since version 2.5 of the USB Device Library, no file that CubeMX copies into a project states its
   version.
-- Of the 403 HAL and CMSIS Device releases ST has published for the 25 STM32 families checked,
-  8 declare a different version in their own source than the one they were released as. HAL F3
-  v1.5.4, for example, declares 1.5.3, and HAL U0 v1.3.0 declares 1.0.0.
+- Of the 403 HAL and CMSIS Device releases ST has published for 25 STM32 families, 7 declare a wrong
+  version in their own source. HAL F3 v1.5.4, for example, declares 1.5.3, and HAL U0 v1.3.0
+  declares 1.0.0. In an eighth, CMSIS Device WB, the Git tag is wrong: it says 1.5.0, while the
+  source and ST's release notes say 1.6.0.
 - `tskKERNEL_VERSION_NUMBER` in FreeRTOS v10.2.1 as published by ST says 10.2.0.
 
 FirmBOM therefore combines three sources and gives each version one of four statuses:
@@ -117,38 +118,43 @@ For the example project above it reports none; see the note on CPE names under
 
 | Component | Read from file | Confirmed by hash | Derived from package |
 |---|---|---|---|
-| STM32 HAL driver | 25 families | F3 | F3 |
-| CMSIS Device | 25 families | F3 | F3 |
-| CMSIS-Core | yes | all families, CMSIS 4.5, 5.x and the 6.1 in N6 v1.3.0 | F3 |
-| USB Device Library | up to 2.4.x | all families, v2.5.1 and later, and the 2.4.2 in F3 v1.10.0 | F3 |
-| FreeRTOS kernel | yes | all families, ST releases from 10.0.1, and the 9.0.0 in F3 v1.10.0 | F3 |
+| STM32 HAL driver | yes | yes | yes |
+| CMSIS Device | yes | yes | yes |
+| CMSIS-Core | yes | CMSIS 4.5, 5.x and the 6.1 in N6 packages | yes |
+| USB Device Library | up to 2.4.x | v2.5.1 and later, and the 2.4.2 in old packages | yes |
+| FreeRTOS kernel | yes | ST releases from 10.0.1, and the 9.0.0 in old packages | yes |
 
-"Read from file" was checked against ST's published releases for 25 families, and against real
-projects for 12 of them.
-Packages STM32CubeF3 v1.10.0 to v1.12.0 are known.
+This holds for 25 families: C0, F0, F1, F2, F3, F4, F7, G0, G4, H5, H7, H7RS, L0, L1, L4, L5, N6,
+U0, U3, U5, WB, WB0, WBA, WL and WL3. The table knows the 250 STM32Cube packages that ST has
+published on GitHub for them. Older releases are not there, so for them a version can only be read
+from the files. For F3, for example, the oldest known package is v1.10.0.
 
 ## Accuracy
 
-FirmBOM was measured on 50 public CubeMX projects from 50 owners, 20 of them F3 and 30 from 11
-other families. They are the first suitable results of GitHub code searches, not a random sample.
-
-A separate script established the correct versions by comparing the files with every release in ST's
-repositories. For 14 components whose files match no release, the version in the file headers was
-used. Six more could not be settled and are not counted.
+FirmBOM was measured on 81 public CubeMX projects from 81 owners. They are the first suitable
+results of GitHub code searches, not a random sample.
 
 | | Correct | Wrong | Unknown |
 |---|---|---|---|
-| Control sample, 20 projects, before any fix | 67 of 70 | 1 | 2 |
-| All 50 projects, current version | 177 of 179 | 2 | 0 |
+| First version, control sample of 20 projects | 67 of 70 | 1 | 2 |
+| Current version, new sample of 31 projects from all 25 families | 98 of 98 | 0 | 0 |
+| Current version, all 81 projects | 276 of 277 | 1 | 0 |
 
-The second row is optimistic, because problems found in these projects have since been fixed.
+The new sample was chosen before the current version was run on it. Afterwards only the wording of
+one warning was changed. The last row includes projects whose problems have since been fixed.
 
-All 113 versions confirmed by hash were correct. The script also compares file contents, so this
-mostly shows that two separate implementations agree. Both wrong versions were read from a file, and
-only one of them came with a warning.
+A separate script established the correct versions by comparing the files with every release in ST's
+repositories. For 24 components whose files match no release, the version in the file headers was
+used. Thirteen more could not be settled and are not counted. In two cases FirmBOM and the script
+disagreed and ST's release notes showed that the script was wrong. Those are counted as correct; one
+of them is in the new sample.
 
-Given only the `.ioc` files of the F3 projects whose package is known, 64 of 66 derived versions
-were correct. The other two were in a project whose files do not come from the package it names.
+In 249 of the 277 components the version was confirmed by hash, and all 249 were correct. The script
+also compares file contents, so this mostly shows that two separate implementations agree. The one
+wrong version was read from a file, without a warning.
+
+Given only the `.ioc` files, 231 of 234 derived versions were correct where the package is known. The
+other three are in two projects whose files do not come from the package they name.
 
 ## Limitations
 
@@ -174,7 +180,7 @@ were correct. The other two were in a project whose files do not come from the p
 ## Related tools
 
 This is not the first SBOM tool for STM32 projects. The notes below are from December 2026. fwsbom
-was also run on the 50 projects above; the other two were only read about.
+was also run on the 81 projects above; the other two were only read about.
 
 - [fwsbom](https://github.com/chen-embedded/fwsbom) reads versions from files, handles linker
   `.map` files and looks up vulnerabilities in the NVD. FirmBOM does neither of the last two.
@@ -184,9 +190,9 @@ was also run on the 50 projects above; the other two were only read about.
   recognizes code by function fingerprints.
 
 For HAL, CMSIS-Core, FreeRTOS and the USB Device Library in those projects, fwsbom 0.4.0 gave the
-correct version for 95 of 130 components and FirmBOM for 130 (127 before fixes). Most of the
-difference is the USB library and CMSIS 4, for which fwsbom reports nothing. This compares only
-components FirmBOM was built for. fwsbom also recognizes many libraries that FirmBOM ignores, and it
+correct version for 143 of 200 components and FirmBOM for all 200. Most of the difference is the USB
+library, CMSIS 4 and the HAL of several families, for which fwsbom reports nothing. This compares
+only components FirmBOM was built for. fwsbom also recognizes many libraries that FirmBOM ignores, and it
 found copies outside the standard folders that FirmBOM missed.
 
 FirmBOM covers fewer components. What it adds is deriving component versions from the ST package
