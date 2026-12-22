@@ -18,7 +18,7 @@ from firmbom.reference import SourceFolder
 HAL_FOLDER = re.compile(r"STM32(\w+?)x{1,2}_HAL_Driver", re.IGNORECASE)
 DEVICE_FOLDER = re.compile(r"STM32(\w+?)x{1,2}", re.IGNORECASE)
 
-_IGNORED = {".git", ".hg", ".svn"}
+IGNORED_FOLDERS = {".git", ".hg", ".svn"}
 _SOURCES_IN = {"hal": "Src/", "usb-device": "Core/Src/", "freertos": "Source/"}
 _INCLUDE = {"inc", "include"}
 _SOURCE = {"src", "source"}
@@ -52,7 +52,7 @@ def find_copies(root: Path, claimed: list[tuple[str, Path]]) -> list[Copy]:
     sources: list[tuple[str, str | None, Path]] = []
     for name, folders, files in os.walk(root):
         folder = Path(name)
-        folders[:] = sorted(f for f in folders if f not in _IGNORED)
+        folders[:] = sorted(f for f in folders if f not in IGNORED_FOLDERS)
         if folder != root and any(f.lower().endswith(".ioc") for f in files):
             subprojects.add(folder)
         for file in sorted(files):

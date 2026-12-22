@@ -13,6 +13,15 @@ from firmbom.locate import DEVICE_FOLDER, HAL_FOLDER, Copy, find_copies, subfold
 from firmbom.reference import Comparison, Reference, ReferenceTable, SourceFolder
 
 UPSTREAM_FREERTOS = "FreeRTOS/FreeRTOS-Kernel"
+EXTRA_COPY = "copy outside the folders that CubeMX manages; it may not be part of the firmware"
+
+
+class Linkage(str, Enum):
+    """Whether code of a component is in the firmware, according to a linker map."""
+
+    LINKED = "linked"
+    NOT_LINKED = "not-linked"
+    UNKNOWN = "unknown"
 
 
 class ScanError(Exception):
@@ -52,11 +61,21 @@ class Component:
     evidence: list[Evidence] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     locations: list[str] = field(default_factory=list)  # folders, relative to the project
+    sources: list[str] = field(default_factory=list)  # files that can be compiled
+    has_inline_code: bool = False  # headers that can add code without a source file
+    linkage: Linkage | None = None  # None without a map file
+    linkage_note: str | None = None
+    linked_files: list[str] = field(default_factory=list)
 
     @property
     def ref(self) -> str:
         """Identifier that is unique within the project."""
         return f"{self.table_key}@{self.locations[0]}" if self.extra else self.table_key
+
+    @property
+    def family(self) -> str:
+        """Such as "f3". Meaningless for components that all families share."""
+        return self.table_key.rsplit("-", 1)[-1]
 
 
 @dataclass
@@ -66,6 +85,7 @@ class Project:
     ioc: Ioc | None
     components: list[Component]
     warnings: list[str]
+    map_file: str | None = None
 
 
 def scan(path: Path, table: ReferenceTable | None = None) -> Project:
@@ -220,9 +240,7 @@ def _component(
 def _extra_component(copy: Copy, table: ReferenceTable) -> Component:
     component = _component(copy.kind, copy.family, copy.folders, table)
     component.extra = True
-    component.warnings.append(
-        "copy outside the folders that CubeMX manages; it may not be part of the firmware"
-    )
+    component.warnings.append(EXTRA_COPY)
     return component
 
 
@@ -258,7 +276,7 @@ def _packaged_components(
 
 def _declaring_files(component: Component, folder: SourceFolder) -> list[Path]:
     """Files that may state the version, best source first."""
-    family = component.table_key.rsplit("-", 1)[-1]
+    family = component.family
     places, names = {
         "hal": (
             ("Src", "Inc"),
@@ -308,6 +326,7 @@ def _establish_version(
     declared = read[0].version if read else None
 
     comparison = table.compare(component.table_key, root, component.folders)
+    _list_sources(component, root, comparison)
     if comparison and comparison.files:
         component.compared = len(comparison.files)
         component.added = [f.path for f in comparison.added]
@@ -354,6 +373,20 @@ def _establish_version(
         )
     if component.version is None:
         component.warnings.append("version could not be established")
+
+
+def _list_sources(component: Component, root: Path, comparison: Comparison | None) -> None:
+    if comparison:
+        files = [f.path for f in comparison.files + comparison.added]
+    else:  # a family that the reference table does not cover
+        files = [
+            path.relative_to(root).as_posix()
+            for folder in component.folders
+            for path in folder.path.rglob("*")
+            if not folder.loose or path.name.lower().startswith(f"stm32{component.family}")
+        ]
+    component.sources = sorted(f for f in files if f.lower().endswith((".c", ".s")))
+    component.has_inline_code = any(re.search(r"_ll_\w+\.h$", f) for f in files)
 
 
 def _apply_hashes(

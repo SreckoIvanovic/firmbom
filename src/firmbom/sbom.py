@@ -7,13 +7,17 @@ from datetime import datetime, timezone
 
 from firmbom import __version__
 from firmbom.reference import ReferenceTable
-from firmbom.scan import Component, Evidence, Project, Status
+from firmbom.scan import Component, Evidence, Linkage, Project, Status
 
 # CPE names were checked in the NVD CPE dictionary on 2026-12-22. FreeRTOS is the
 # only covered component that has one. ST's own SBOM uses
 # "cpe:2.3:a:amazon:aws-freertos-kernel", which NVD does not know, so scanners
 # find nothing with it.
 CPE = {"freertos": "cpe:2.3:o:amazon:freertos:{version}:*:*:*:*:*:*:*"}
+
+# Without a map file, or if it does not tell, the scope is left out. Readers then
+# have to assume "required".
+_SCOPES = {Linkage.LINKED: "required", Linkage.NOT_LINKED: "excluded"}
 
 _TECHNIQUES = {
     Status.CONFIRMED: "hash-comparison",
@@ -42,6 +46,8 @@ def build_sbom(
             properties.append(_property("mcu", project.ioc.mcu))
         if project.ioc.package:
             properties.append(_property("firmware-package", project.ioc.package))
+    if project.map_file:
+        properties.append(_property("map-file", project.map_file))
     properties += [_property("warning", w) for w in project.warnings]
     root = {"type": "firmware", "bom-ref": root_ref, "name": project.name}
     if properties:
@@ -79,6 +85,8 @@ def _component(component: Component, table: ReferenceTable) -> dict:
         result["version"] = component.version
         if component.kind in CPE:
             result["cpe"] = CPE[component.kind].format(version=component.version)
+    if component.linkage in _SCOPES:
+        result["scope"] = _SCOPES[component.linkage]
     if component.differing:
         result["pedigree"] = _pedigree(component, purl)
     elif purl:
@@ -162,6 +170,11 @@ def _properties(component: Component) -> list[dict]:
         name = "file-from-other-release" if known else "unrecognized-file"
         properties.append(_property(name, f"{path} ({', '.join(known)})" if known else path))
     properties += [_property("added-file", path) for path in component.added]
+    if component.linkage:
+        properties.append(_property("linkage", component.linkage.value))
+    if component.linkage_note:
+        properties.append(_property("linkage-note", component.linkage_note))
+    properties += [_property("linked-file", path) for path in component.linked_files]
     properties += [_property("warning", w) for w in component.warnings]
     return properties
 
