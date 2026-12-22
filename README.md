@@ -16,7 +16,8 @@ The number written in the source is not always there, and not always right:
   version in their own source. HAL F3 v1.5.4, for example, declares 1.5.3, and HAL U0 v1.3.0
   declares 1.0.0. In an eighth, CMSIS Device WB, the Git tag is wrong: it says 1.5.0, while the
   source and ST's release notes say 1.6.0.
-- `tskKERNEL_VERSION_NUMBER` in FreeRTOS v10.2.1 as published by ST says 10.2.0.
+- Some files state two different numbers. In FreeRTOS v10.2.1 as published by ST, the header comment
+  says 10.2.1 and `tskKERNEL_VERSION_NUMBER` says 10.2.0.
 
 FirmBOM therefore combines three sources and gives each version one of four statuses:
 
@@ -27,7 +28,9 @@ FirmBOM therefore combines three sources and gives each version one of four stat
 | `derived-from-package` | The project does not state a version. This is the one contained in the STM32Cube package named in the `.ioc` file. |
 | `unknown` | The version could not be established. It is reported, never guessed. |
 
-When sources disagree, both versions end up in the SBOM together with a warning.
+When sources disagree, both versions end up in the SBOM together with a warning. If a single file
+states two numbers, FirmBOM uses the higher one, because the lower one was not updated in any such
+file found so far.
 
 ## Usage
 
@@ -98,6 +101,21 @@ The USB library in the resulting SBOM (shortened):
 }
 ```
 
+### Libraries in other folders
+
+CubeMX puts libraries in `Drivers` and `Middlewares`, but projects also move them, and subprojects or
+an IDE can add copies. FirmBOM searches the whole project and recognizes the libraries by
+characteristic files and their content, whatever the folders are called. Additional copies are listed
+separately, with their location:
+
+```
+COMPONENT             VERSION  STATUS             LOCATION
+STM32F3xx_HAL_Driver  1.5.8    confirmed-by-hash  Drivers/STM32F3xx_HAL_Driver
+STM32F3xx_HAL_Driver  1.5.7    confirmed-by-hash  old/STM32F3xx_HAL_Driver
+
+warning: STM32F3xx_HAL_Driver: copy outside the folders that CubeMX manages; it may not be part of the firmware
+```
+
 CycloneDX requires a confidence number. The values 1, 0.8 and 0.5 only rank the three methods; they
 are not measured probabilities.
 
@@ -137,11 +155,12 @@ results of GitHub code searches, not a random sample.
 | | Correct | Wrong | Unknown |
 |---|---|---|---|
 | First version, control sample of 20 projects | 67 of 70 | 1 | 2 |
-| Current version, new sample of 31 projects from all 25 families | 98 of 98 | 0 | 0 |
-| Current version, all 81 projects | 276 of 277 | 1 | 0 |
+| Support for all families, new sample of 31 projects | 98 of 98 | 0 | 0 |
+| Current version, all 81 projects | 277 of 277 | 0 | 0 |
 
-The new sample was chosen before the current version was run on it. Afterwards only the wording of
-one warning was changed. The last row includes projects whose problems have since been fixed.
+Each new sample was chosen before FirmBOM was run on it. The last row includes projects whose
+problems have since been fixed, so it shows that known problems are solved, not what to expect from
+an unknown project.
 
 A separate script established the correct versions by comparing the files with every release in ST's
 repositories. For 24 components whose files match no release, the version in the file headers was
@@ -150,15 +169,30 @@ disagreed and ST's release notes showed that the script was wrong. Those are cou
 of them is in the new sample.
 
 In 249 of the 277 components the version was confirmed by hash, and all 249 were correct. The script
-also compares file contents, so this mostly shows that two separate implementations agree. The one
-wrong version was read from a file, without a warning.
+also compares file contents, so this mostly shows that two separate implementations agree.
 
 Given only the `.ioc` files, 231 of 234 derived versions were correct where the package is known. The
 other three are in two projects whose files do not come from the package they name.
 
+Those projects all have the usual folders. Finding libraries elsewhere was measured on 40 further
+projects that keep the HAL in another place, many of them not made with CubeMX:
+
+| | Correct | Wrong | Unknown |
+|---|---|---|---|
+| First sample of 20, first run | 63 of 70 | 3 | 4 |
+| Second sample of 20, first run | 74 of 77 | 3 | 0 |
+| Current version, both samples | 147 of 147 | 0 | 0 |
+
+The three wrong versions in the second sample were all CMSIS-Core: two were 4.0 instead of 4.00, and
+one was read from the wrong header. Another 47 copies in these projects could not be settled by the
+script, mostly because they are old, mixed or incomplete. They are not counted.
+
 ## Limitations
 
-- Components are only found in the folders where CubeMX puts them. Copies elsewhere are missed.
+- A library is recognized by its main header. A few ST files copied into user code without it are not
+  reported.
+- Outside the usual folders, files are matched by name, so a file added to a library is not noticed
+  there.
 - A file "in no known release" is not proof of an edit. ST may have shipped it in a package that is
   not on GitHub.
 - Only the five components above are looked for. BSP, FatFs, LwIP, Mbed TLS, USB Host and
@@ -192,8 +226,7 @@ was also run on the 81 projects above; the other two were only read about.
 For HAL, CMSIS-Core, FreeRTOS and the USB Device Library in those projects, fwsbom 0.4.0 gave the
 correct version for 143 of 200 components and FirmBOM for all 200. Most of the difference is the USB
 library, CMSIS 4 and the HAL of several families, for which fwsbom reports nothing. This compares
-only components FirmBOM was built for. fwsbom also recognizes many libraries that FirmBOM ignores, and it
-found copies outside the standard folders that FirmBOM missed.
+only components FirmBOM was built for. fwsbom also recognizes many libraries that FirmBOM ignores.
 
 FirmBOM covers fewer components. What it adds is deriving component versions from the ST package
 named in the `.ioc` file, confirming versions against ST's published releases, naming files
